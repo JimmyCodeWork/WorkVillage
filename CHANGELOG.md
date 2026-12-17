@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1 - 2026-12-17
+
+- ◀ and ▶ now step between fixed places along the village, a whole view at a time, rather than
+  sliding half a view: the view on the camp is the middle one, ◀ moves to the one on its left and ▶
+  brings you back. The steps go only as far as there is village left to see.
+- The Camp button is always shown, so the buttons above the village no longer shift about as the
+  view moves.
+
 ## 0.4.0 - 2026-12-17
 
 - New buildings for a growing town, each at a height of its own: a fenced pasture on the outskirts

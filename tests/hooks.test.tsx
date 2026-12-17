@@ -499,7 +499,7 @@ test('a failed test run lets a bug loose, caught for knowledge once the tests pa
   expect((await knowledge())?.wood).toBe(timber + 2)
 })
 
-test('the arrows look along the village, and a button brings the view back to the camp', async ($, on) => {
+test('the arrows step along the village, and the Camp button stays put', async ($, on) => {
   mock.clock(on, { now: 0 })
   mock.store(on)
   mock.env(on, { LANG: 'en_US.UTF-8' })
@@ -510,14 +510,21 @@ test('the arrows look along the village, and a button brings the view back to th
   await $.session.start({ cwd: '/work/pan', surface: 'terminal', isInteractive: true })
   const band = await $.ui.mount({ plugin: 'workvillage', surface: 'terminal', ...BAND })
   const picture = async () => JSON.stringify(await band.find({ type: 'Raster', key: 'village' }))
-  expect(await band.find({ type: 'Button', key: 'pan-left' })).toBeDefined()
-  expect(await band.find({ type: 'Button', key: 'pan-right' })).toBeDefined()
-  expect(await band.find({ type: 'Button', key: 'pan-home' })).toBeUndefined()
+  const buttons = async () => (await band.findAll({ type: 'Button' })).map(b => JSON.stringify(b).match(/"key":"([^"]+)"/)?.[1])
+  const layout = await buttons()
+  expect(layout).toEqual(expect.arrayContaining(['pan-left', 'pan-home', 'pan-right']))
   const centred = await picture()
   await band.press({ key: 'pan-left' })
-  expect(await picture()).not.toBe(centred)
-  expect(await band.find({ type: 'Button', key: 'pan-home' })).toBeDefined()
+  const left = await picture()
+  expect(left).not.toBe(centred)
+  // The buttons stay where they are, whichever view is shown.
+  expect(await buttons()).toEqual(layout)
+  // Left, then right, is back at the camp.
+  await band.press({ key: 'pan-right' })
+  expect(await picture()).toBe(centred)
+  await band.press({ key: 'pan-left' })
   await band.press({ key: 'pan-home' })
-  expect(await band.find({ type: 'Button', key: 'pan-home' })).toBeUndefined()
+  expect(await picture()).toBe(centred)
+  expect(await buttons()).toEqual(layout)
   await band.unmount()
 })

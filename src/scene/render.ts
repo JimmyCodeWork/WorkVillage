@@ -128,8 +128,11 @@ export type FrameTime = {
 export type FrameStyle = {
   /** Scene height in pixels. */
   height?: number
-  /** How many plots the view is moved from the camp: negative to the left, positive to the right. */
-  pan?: number
+  /**
+   * Which view along the village is shown: 0 is centred on the camp, -1 the
+   * view just to its left, 1 the one to its right, each a whole view wide.
+   */
+  view?: number
   palette?: Palette
 }
 
@@ -530,18 +533,25 @@ function drawCaravan(canvas: Canvas, c: Caravan, camera: number, tick: number): 
   drawSprite(canvas, art, x, groundOf(canvas) + 2 - art.height, { flip: c.facingLeft })
 }
 
-/**
- * How far the view can be moved from the camp, in plots: as far as either
- * end of the village, so the wilderness beyond shows past it.
- */
-export function panLimits(village: Village): { min: number; max: number } {
-  return { min: -village.camp, max: village.plots.length - 1 - village.camp }
+/** How many plots one view spans in a frame `width` pixels wide. */
+export function viewSpan(width: number): number {
+  return Math.max(1, Math.floor(width / PLOT))
 }
 
-/** A pan kept within the village's ends. */
-export function clampPan(village: Village, pan: number): number {
-  const { min, max } = panLimits(village)
-  return Math.max(min, Math.min(max, Math.round(pan)))
+/**
+ * The views along the village in a frame `width` pixels wide, as far as
+ * there is village left to see on each side: 0 is centred on the camp.
+ */
+export function viewLimits(village: Village, width: number): { min: number; max: number } {
+  const span = viewSpan(width)
+  const unseen = (plots: number) => Math.ceil(Math.max(0, plots + 0.5 - span / 2) / span)
+  return { min: 0 - unseen(village.camp), max: unseen(village.plots.length - 1 - village.camp) }
+}
+
+/** A view kept within the village's ends. */
+export function clampView(village: Village, width: number, view: number): number {
+  const { min, max } = viewLimits(village, width)
+  return Math.max(min, Math.min(max, Math.round(view)))
 }
 
 /** The windmill's four sails, turning slowly about the hub. */
@@ -774,7 +784,8 @@ export function renderFrame(
   const sky = seasonSky(skyFor(isMono(palette) ? 12 : time.hour), season)
   const canvas = createCanvas(width, style.height ?? SCENE_HEIGHTS.medium)
   const GROUND = groundOf(canvas)
-  const camera = Math.round(plotCenter(village.camp + clampPan(village, style.pan ?? 0)) - width / 2)
+  const shift = clampView(village, width, style.view ?? 0) * viewSpan(width)
+  const camera = Math.round(plotCenter(village.camp) + shift * PLOT - width / 2)
   const tick = scene.tick
 
   drawSky(canvas, sky, tick, village.seed, camera)

@@ -35,14 +35,13 @@ import {
 import { resolveLocale, translator, type MessageKey, type Translate } from '../src/i18n/index'
 import { toRasterCells, toRgba, toSvg } from '../src/pixel/encode'
 import { MONO_INK, type Palette } from '../src/pixel/filter'
-import { clampPan, FINE_SMALL_HEIGHT, renderFrame, SCENE_HEIGHTS, type SceneSize } from '../src/scene/render'
+import { clampView, FINE_SMALL_HEIGHT, renderFrame, SCENE_HEIGHTS, type SceneSize } from '../src/scene/render'
 import {
   arriveCaravan,
   catchBugs,
   createScene,
   enqueue,
   isBusy,
-  PLOT,
   releaseBug,
   scoutReturns,
   sendScout,
@@ -163,8 +162,8 @@ type Runtime = {
   isPointerOnSettings: boolean
   /** Surfaces where the Settings button's Client failed; a plain Button stands in. */
   clientFaults: Set<string>
-  /** How many plots the view is moved from the camp this session; 0 keeps the camp in the middle. */
-  pan: number
+  /** Which view along the village is shown this session: 0 is centred on the camp, -1 to its left, 1 to its right. */
+  view: number
 }
 
 // The module's own state: rebuilt from $.store at each session.start, so a
@@ -191,7 +190,7 @@ const rt: Runtime = {
   isSettingsOpen: false,
   isPointerOnSettings: false,
   clientFaults: new Set(),
-  pan: 0,
+  view: 0,
 }
 
 function summary(): string {
@@ -397,33 +396,33 @@ function layout(surface: string, bodyColumns: number, size: SceneSize): Mount {
 }
 
 function frame(mount: Mount, hour = localHour()) {
-  return renderFrame(rt.village, rt.scene, mount.width, { hour }, { height: mount.height, palette: rt.palette, pan: rt.pan })
+  return renderFrame(rt.village, rt.scene, mount.width, { hour }, { height: mount.height, palette: rt.palette, view: rt.view })
 }
 
 /**
- * Moves the view along the village by half of what the surface shows, or
- * back to the camp, within the village's ends.
+ * Steps to the next view along the village, one whole view at a time, or
+ * back to the camp's, within the village's ends.
  */
 async function panView($: EngineInterface, direction: -1 | 0 | 1, surface?: string): Promise<void> {
   if (direction === 0) {
-    rt.pan = 0
+    rt.view = 0
   } else {
+    // The narrowest surface shown has the most views, so none of them is out of reach.
     const widths = [...rt.mounts.values()].filter(m => surface === undefined || m.surface === surface).map(m => m.width)
     const shown = widths.length > 0 ? Math.min(...widths) : 96
-    const step = Math.max(2, Math.floor(shown / PLOT / 2))
-    rt.pan = clampPan(rt.village, rt.pan + direction * step)
+    rt.view = clampView(rt.village, shown, rt.view + direction)
   }
   await update($, revision, n => n + 1)
 }
 
 type ButtonElement = (props: { key: string; label: string; onPress: (p: { surface: RenderSurface }) => unknown }) => unknown
 
-/** The arrows that look along the village, and a way back to the camp once moved. */
+/** The arrows that look along the village, and a way back to the camp, always in the same place. */
 function panButtons($: EngineInterface, Button: ButtonElement) {
   const press = (direction: -1 | 0 | 1) => (p: { surface: RenderSurface }) => panView($, direction, p?.surface)
   return [
     <Button key="pan-left" label="◀" onPress={press(-1)} />,
-    ...(rt.pan !== 0 ? [<Button key="pan-home" label={rt.t('view.camp')} onPress={press(0)} />] : []),
+    <Button key="pan-home" label={rt.t('view.camp')} onPress={press(0)} />,
     <Button key="pan-right" label="▶" onPress={press(1)} />,
   ]
 }

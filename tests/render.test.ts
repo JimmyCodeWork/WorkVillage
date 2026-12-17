@@ -3,7 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { applySignal, createVillage } from '../src/core/world'
 import { toBase64, toRasterCells, toSvg } from '../src/pixel/encode'
 import { MONO_INK, MONO_PAPER } from '../src/pixel/filter'
-import { clampPan, panLimits, renderFrame, SCENE_HEIGHTS } from '../src/scene/render'
+import { clampView, renderFrame, SCENE_HEIGHTS, viewLimits, viewSpan } from '../src/scene/render'
 import { CAFE, GUILD, RESIDENCE, RESTAURANT } from '../src/art/sprites'
 import { arriveCaravan, catchBugs, createScene, TRADE_TICKS, CROW_TICKS, enqueue, isDozing, lampsOf, MAX_BUGS, releaseBug, scoutReturns, sendScout, stepScene, syncScene, wake } from '../src/scene/sim'
 
@@ -531,17 +531,31 @@ describe('villagers at rest', () => {
 })
 
 describe('looking along the village', () => {
-  test('the view pans left and right, never past the village ends', () => {
+  test('the view steps from one place to the next, a whole view at a time, never past the village ends', () => {
     let v = createVillage(21, 0)
     for (let i = 0; i < 400; i++) v = applySignal(v, (['edit', 'commit', 'task', 'create', 'test'] as const)[i % 5]!).village
     const scene = createScene(v)
-    const at = (pan: number) => Array.from(renderFrame(v, scene, 60, { hour: 12 }, { pan }).pixels).join()
-    expect(at(-3)).not.toBe(at(0))
-    expect(at(3)).not.toBe(at(0))
-    const { min, max } = panLimits(v)
-    expect(clampPan(v, min - 10)).toBe(min)
-    expect(clampPan(v, max + 10)).toBe(max)
+    const width = 60
+    const at = (view: number) => Array.from(renderFrame(v, scene, width, { hour: 12 }, { view }).pixels).join()
+    const { min, max } = viewLimits(v, width)
+    expect(min).toBeLessThan(0)
+    expect(max).toBeGreaterThan(0)
+    expect(at(-1)).not.toBe(at(0))
+    expect(at(1)).not.toBe(at(0))
+    // Left then right comes back to the same place.
+    expect(clampView(v, width, clampView(v, width, 0 - 1) + 1)).toBe(0)
+    expect(clampView(v, width, min - 10)).toBe(min)
+    expect(clampView(v, width, max + 10)).toBe(max)
     expect(at(max + 10)).toBe(at(max))
+    // The furthest views still reach the village's ends, and no further than one more view.
+    const span = viewSpan(width)
+    expect(v.camp - -min * span).toBeLessThanOrEqual(span / 2)
+    expect(v.camp - -(min + 1) * span).toBeGreaterThan(span / 2)
+  })
+
+  test('a village that fits in the view has only the one place to see', () => {
+    const v = createVillage(21, 0)
+    expect(viewLimits(v, 400)).toEqual({ min: 0, max: 0 })
   })
 
   test('the new buildings stand at different heights', () => {

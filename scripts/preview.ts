@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { SEASON_ACTIONS } from '../src/core/balance'
 import { applySignal, createVillage, type Signal, type Village } from '../src/core/world'
 import type { Canvas } from '../src/pixel/canvas'
-import { renderFrame } from '../src/scene/render'
+import { renderFrame, viewSpan } from '../src/scene/render'
 import { arriveCaravan, createScene, enqueue, stepScene, syncScene } from '../src/scene/sim'
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
@@ -116,11 +116,13 @@ for (let f = 0; f < 400; f++) stepScene(scene, false)
 arriveCaravan(scene)
 for (let f = 0; f < 600 && scene.caravan?.phase !== 'trading'; f++) stepScene(scene, false)
 for (let f = 0; f < 30; f++) stepScene(scene, false)
+/** The view along the village that best shows plots this far from the camp. */
+const toView = (plots: number) => Math.round(plots / viewSpan(200))
 const middle = (kinds: readonly string[]) => {
   const at = village.plots.flatMap((p, i) => (p.kind === 'building' && kinds.includes(p.building) ? [i] : []))
   return Math.round(at.reduce((sum, i) => sum + i, 0) / Math.max(1, at.length)) - village.camp
 }
-writeFileSync(join(out, '08-town.png'), png(renderFrame(village, scene, 200, { hour: 12 }, { pan: middle(['cafe', 'restaurant', 'residence']) }), 6))
-writeFileSync(join(out, '08-caravan.png'), png(renderFrame(village, scene, 200, { hour: 12 }, { pan: (scene.caravan?.stop ?? village.camp) - village.camp }), 6))
-writeFileSync(join(out, '08-outskirts.png'), png(renderFrame(village, scene, 200, { hour: 12 }, { pan: middle(['guild', 'pasture']) }), 6))
+writeFileSync(join(out, '08-town.png'), png(renderFrame(village, scene, 200, { hour: 12 }, { view: toView(middle(['cafe', 'restaurant', 'residence'])) }), 6))
+writeFileSync(join(out, '08-caravan.png'), png(renderFrame(village, scene, 200, { hour: 12 }, { view: toView((scene.caravan?.stop ?? village.camp) - village.camp) }), 6))
+writeFileSync(join(out, '08-outskirts.png'), png(renderFrame(village, scene, 200, { hour: 12 }, { view: toView(middle(['guild', 'pasture'])) }), 6))
 console.log('08-town', JSON.stringify(village.resources), 'villagers', village.villagers, 'plots', village.plots.length)
