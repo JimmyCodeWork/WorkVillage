@@ -9,7 +9,7 @@ import { SEASON_ACTIONS } from '../src/core/balance'
 import { applySignal, createVillage, type Signal, type Village } from '../src/core/world'
 import type { Canvas } from '../src/pixel/canvas'
 import { renderFrame } from '../src/scene/render'
-import { createScene, enqueue, stepScene, syncScene } from '../src/scene/sim'
+import { arriveCaravan, createScene, enqueue, stepScene, syncScene } from '../src/scene/sim'
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   let c = n
@@ -109,3 +109,18 @@ for (const [name, season] of [['07-spring', 0], ['07-summer', 1], ['07-autumn', 
   writeFileSync(join(out, `${name}.png`), png(renderFrame(seasonal, scene, 120, { hour: 12 }, { height: 14 }), 6))
 }
 
+
+// A town grown on, with its café, restaurant, residences, guild hall and pasture, and a caravan in to trade.
+run(2400, 2)
+for (let f = 0; f < 400; f++) stepScene(scene, false)
+arriveCaravan(scene)
+for (let f = 0; f < 600 && scene.caravan?.phase !== 'trading'; f++) stepScene(scene, false)
+for (let f = 0; f < 30; f++) stepScene(scene, false)
+const middle = (kinds: readonly string[]) => {
+  const at = village.plots.flatMap((p, i) => (p.kind === 'building' && kinds.includes(p.building) ? [i] : []))
+  return Math.round(at.reduce((sum, i) => sum + i, 0) / Math.max(1, at.length)) - village.camp
+}
+writeFileSync(join(out, '08-town.png'), png(renderFrame(village, scene, 200, { hour: 12 }, { pan: middle(['cafe', 'restaurant', 'residence']) }), 6))
+writeFileSync(join(out, '08-caravan.png'), png(renderFrame(village, scene, 200, { hour: 12 }, { pan: (scene.caravan?.stop ?? village.camp) - village.camp }), 6))
+writeFileSync(join(out, '08-outskirts.png'), png(renderFrame(village, scene, 200, { hour: 12 }, { pan: middle(['guild', 'pasture']) }), 6))
+console.log('08-town', JSON.stringify(village.resources), 'villagers', village.villagers, 'plots', village.plots.length)

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0 - 2026-12-17
+
+- New buildings for a growing town, each at a height of its own: a fenced pasture on the outskirts
+  with sheep and cows grazing behind its rails; a low café under a striped awning; a restaurant whose
+  kitchen chimney always smokes; residences of two floors that home three; and a tall guild hall
+  facing the forest, a pennant on its roof. The pasture, café and restaurant cost food as well as
+  timber and stone, and are picked only once that food is gathered, so they never hold up the rest.
+- Merchant caravans: once the village has a storehouse, a covered wagon comes by now and then,
+  stands at the storehouse while two villagers carry the goods in, and rolls on. It buys the
+  village's spare food for timber and stone; food still wanted for the village's own buildings is
+  never sold. A toast says what was traded.
+- Looking along the village: ◀ and ▶ above the village move the view half a view at a time, as far
+  as either end of the village, and Camp brings it back to the fire. The `/village` pane has them
+  too.
+- The clearing can grow wider, to 64 plots, to make room for the new buildings.
+- The resources row names every cost of the next building, food included.
+
 ## 0.3.5 - 2026-10-27
 
 - The README's steps for installing and updating in the desktop app follow the app's own menus:

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { BUILDINGS, SEASON_ACTIONS } from '../src/core/balance'
+import { BUILDINGS, CARAVAN, SEASON_ACTIONS, WORLD } from '../src/core/balance'
 import { applySignal, capacity, createVillage, isComplete, lampSpots, nextBuilding, pondNear, restore, seasonOf, squareOf, stageOf, wildPlot, withStyles, type Signal, type Village } from '../src/core/world'
 
 function run(village: Village, signals: readonly Signal[]): Village {
@@ -64,7 +64,7 @@ describe('world', () => {
 
   test('the world never grows past its limit', () => {
     const v = run(createVillage(11, 0), Array.from({ length: 2000 }, (_, i) => (i % 3 ? 'edit' : 'create') as Signal))
-    expect(v.plots.length).toBeLessThanOrEqual(40)
+    expect(v.plots.length).toBeLessThanOrEqual(WORLD.maxPlots)
   })
 
   test('restore accepts saved villages and rejects anything else', () => {
@@ -475,5 +475,104 @@ describe('making the village finer', () => {
     const { paths: _p, fences: _f, ...old } = saved
     expect(restore(old)?.paths).toEqual([])
     expect(restore({ ...saved, paths: [999] })).toBeUndefined()
+  })
+})
+
+describe('places to live, eat and meet', () => {
+  const signals = ['edit', 'edit', 'commit', 'task', 'create', 'test', 'read', 'think', 'test'] as const
+  const grow = (seed: number, count: number) => {
+    let v = createVillage(seed, 0)
+    const built: string[] = []
+    for (let i = 0; i < count; i++) {
+      const outcome = applySignal(v, signals[i % signals.length]!)
+      for (const m of outcome.milestones) if (m.kind === 'built') built.push(m.building)
+      v = outcome.village
+    }
+    return { v, built }
+  }
+
+  test('a grown village raises a pasture, a café, a restaurant, residences and a guild hall', () => {
+    for (const seed of [1, 21, 40]) {
+      const { v, built } = grow(seed, 4000)
+      for (const kind of ['pasture', 'cafe', 'restaurant', 'residence', 'guild']) expect(built).toContain(kind)
+      const count = (kind: string) => v.plots.filter(p => p.kind === 'building' && p.building === kind).length
+      expect(count('cafe')).toBe(1)
+      expect(count('restaurant')).toBe(1)
+      expect(count('guild')).toBe(1)
+      expect(count('pasture')).toBeLessThanOrEqual(2)
+      expect(count('residence')).toBeLessThanOrEqual(3)
+      expect(capacity(v)).toBeLessThanOrEqual(20)
+    }
+  })
+
+  test('the café and restaurant are paid for partly in food, and wait until it is gathered', () => {
+    expect(BUILDINGS.cafe.cost.food).toBeGreaterThan(0)
+    expect(BUILDINGS.restaurant.cost.food).toBeGreaterThan(0)
+    // With no food at all the village never picks them, and builds the rest all the same.
+    let v = createVillage(21, 0)
+    for (let i = 0; i < 2000; i++) v = applySignal(v, (['edit', 'edit', 'commit', 'create'] as const)[i % 4]!).village
+    expect(v.plots.some(p => p.kind === 'building' && ['cafe', 'restaurant', 'pasture'].includes(p.building))).toBe(false)
+    expect(v.plots.some(p => p.kind === 'building' && p.building === 'house')).toBe(true)
+  })
+
+  test('the pasture and the guild hall are sited on the open ground furthest from the fire', () => {
+    let checked = 0
+    for (const seed of [1, 21, 40]) {
+      let v = createVillage(seed, 0)
+      for (let i = 0; i < 4000; i++) {
+        const next = applySignal(v, signals[i % signals.length]!).village
+        const site = next.plots.findIndex(
+          (p, k) => p.kind === 'building' && (p.building === 'guild' || p.building === 'pasture') && p.from === undefined && v.plots[k - (next.camp - v.camp)]?.kind !== 'building',
+        )
+        const open = v.plots.flatMap((p, k) => (p.kind === 'grass' ? [Math.abs(k - v.camp)] : []))
+        if (site >= 0 && open.length > 0) {
+          expect(Math.abs(site - next.camp)).toBe(Math.max(...open))
+          checked++
+        }
+        v = next
+      }
+    }
+    expect(checked).toBeGreaterThan(0)
+  })
+
+  test('new kinds load back from a save', () => {
+    const { v } = grow(21, 4000)
+    const saved = JSON.parse(JSON.stringify(v))
+    expect(restore(saved)?.plots).toEqual(v.plots)
+  })
+})
+
+describe('merchant caravans', () => {
+  /** A village with a finished storehouse, the given food, and its next action due a caravan. */
+  const ready = (food: number): Village => {
+    const v = createVillage(21, 0)
+    const plots = v.plots.map((p, i) =>
+      i === v.camp + 1 ? ({ kind: 'building', building: 'storehouse', progress: BUILDINGS.storehouse.steps } as const) : p,
+    )
+    return { ...v, plots, resources: { ...v.resources, food }, stats: { ...v.stats, actions: CARAVAN.everyActions - 1 } }
+  }
+
+  test('a caravan trades the spare food for timber and stone', () => {
+    const v = ready(60)
+    const outcome = applySignal(v, 'read')
+    const traded = outcome.milestones.find(m => m.kind === 'traded')
+    expect(traded).toBeDefined()
+    if (traded?.kind !== 'traded') return
+    expect(traded.food).toBe(CARAVAN.mostLots * CARAVAN.foodPerLot)
+    expect(traded.wood).toBe(CARAVAN.mostLots * CARAVAN.woodPerLot)
+    expect(outcome.village.resources.wood).toBeGreaterThanOrEqual(v.resources.wood + traded.wood)
+  })
+
+  test('food the village still wants for its own buildings is never sold', () => {
+    // Little more than the café, the restaurant and the pasture want: nothing to spare.
+    const wanted = (BUILDINGS.cafe.cost.food ?? 0) + (BUILDINGS.restaurant.cost.food ?? 0) + (BUILDINGS.pasture.cost.food ?? 0)
+    const outcome = applySignal(ready(wanted + CARAVAN.keep + 1), 'read')
+    expect(outcome.milestones.some(m => m.kind === 'traded')).toBe(false)
+  })
+
+  test('no caravan comes to a village without a storehouse', () => {
+    const v = ready(60)
+    const bare = { ...v, plots: createVillage(21, 0).plots }
+    expect(applySignal(bare, 'read').milestones.some(m => m.kind === 'traded')).toBe(false)
   })
 })

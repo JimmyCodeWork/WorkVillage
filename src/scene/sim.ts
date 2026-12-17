@@ -18,7 +18,7 @@ type Phase = 'idle' | 'toWork' | 'working' | 'returning' | 'arriving' | 'goingIn
  * A job a villager can be given: an action from the village, or one the
  * scene starts itself, such as catching a bug.
  */
-export type JobKind = ActionKind | 'catch'
+export type JobKind = ActionKind | 'catch' | 'trade'
 export type Job = { kind: JobKind; plot: number; before?: Plot; bug?: number }
 
 /** The village rooster: about the camp by day, asleep by the fire at night, crowing at dawn. */
@@ -29,6 +29,22 @@ export type Rooster = {
   pose: 'walk1' | 'walk2' | 'stand' | 'peck' | 'sit' | 'crow'
   restUntil: number
   crowUntil: number
+}
+
+/**
+ * A merchant's wagon: it rolls in from beyond the clearing, stands by the
+ * storehouse while goods are carried off, then rolls on out the other side.
+ */
+export type Caravan = {
+  /** Left edge of the wagon, in world pixels. */
+  x: number
+  targetX: number
+  facingLeft: boolean
+  phase: 'coming' | 'trading' | 'leaving'
+  /** While trading, when it moves on. */
+  until: number
+  /** Where it stops, by plot. */
+  stop: number
 }
 
 /** A bug let loose by a failed test run, crawling about until the tests pass and it is caught. */
@@ -102,6 +118,8 @@ export type Scene = {
   hasRooster: boolean
   /** The street lamps the villagers have put up, by their x in world pixels. */
   lamps: number[]
+  /** A merchant's wagon come to trade, while it is about. */
+  caravan?: Caravan
   /** Whether it was night at the last step, to catch the dawn. */
   wasNight?: boolean
   nextId: number
@@ -138,6 +156,7 @@ const STEPS: Readonly<Record<JobKind, readonly Step[]>> = {
   // Cast, wait for a bite (its length drawn at random), the bite, reeling in, holding up the catch.
   fish: [{ ticks: 8 }, { ticks: 60 }, { ticks: 8 }, { ticks: 10 }, { ticks: 16 }],
   catch: [{ ticks: 10 }],
+  trade: [{ ticks: 24 }],
 }
 
 /** How many villagers can work one job together, the one who took it included. */
@@ -156,6 +175,7 @@ const CREW: Readonly<Record<JobKind, number>> = {
   ponder: 1,
   fish: 1,
   catch: 1,
+  trade: 1,
 }
 
 /** Most bugs about at once; more failed runs than this let loose no more. */
@@ -251,6 +271,11 @@ export function syncScene(scene: Scene, village: Village): void {
     for (const bug of scene.bugs) bug.x += shift * PLOT
     scene.rooster.x += shift * PLOT
     scene.rooster.targetX += shift * PLOT
+    if (scene.caravan) {
+      scene.caravan.x += shift * PLOT
+      scene.caravan.targetX += shift * PLOT
+      scene.caravan.stop += shift
+    }
     scene.holds = shifted(scene.holds, shift)
     scene.effects = shifted(scene.effects, shift)
     scene.doors = shifted(scene.doors, shift)
@@ -353,6 +378,7 @@ function workPose(kind: JobKind, step: number, beat: boolean): Pose {
     case 'harvest':
     case 'forage':
     case 'catch':
+    case 'trade':
       return 'kneel'
     case 'study':
       return 'read'
@@ -452,7 +478,7 @@ function finish(scene: Scene, walker: Walker): void {
   if (action.kind === 'catch') scene.bugs = scene.bugs.filter(b => b.id !== action.bug)
   scene.holds.delete(action.plot)
   scene.effects.delete(action.plot)
-  const load = action.kind === 'chop' || action.kind === 'clear' ? 'log' : action.kind === 'quarry' ? 'stone' : undefined
+  const load = action.kind === 'chop' || action.kind === 'clear' ? 'log' : action.kind === 'quarry' ? 'stone' : action.kind === 'trade' ? 'sack' : undefined
   const crew = scene.walkers.filter(w => w.helping === walker.id)
   // A helper takes the load home, so the one who took the job is free for the next.
   const bearer = load !== undefined ? (crew[0] ?? walker) : undefined
@@ -572,6 +598,54 @@ export function scoutReturns(scene: Scene, hasLoot: boolean): void {
   scout.targetX = hasLoot ? dropX(scene) : restSpot(scene, scout)
 }
 
+/** Width of the wagon, in pixels. */
+export const WAGON_WIDTH = 18
+/** How far out a caravan starts and ends its journey, from where it stops. */
+const CARAVAN_RANGE = 220
+/** How long a caravan stands trading. */
+export const TRADE_TICKS = 160
+
+/**
+ * A merchant caravan comes to trade: its wagon rolls in to the storehouse,
+ * or beside the fire if there is none. One already about is left to finish.
+ */
+export function arriveCaravan(scene: Scene): void {
+  if (scene.caravan) return
+  const stop = scene.depot ?? scene.camp + 1
+  const fromLeft = scene.rand() < 0.5
+  const at = plotCenter(stop) - WAGON_WIDTH / 2
+  scene.caravan = {
+    x: at + (fromLeft ? -CARAVAN_RANGE : CARAVAN_RANGE),
+    targetX: at,
+    facingLeft: !fromLeft,
+    phase: 'coming',
+    until: 0,
+    stop,
+  }
+}
+
+function stepCaravan(scene: Scene): void {
+  const c = scene.caravan
+  if (!c) return
+  if (c.phase === 'trading') {
+    if (scene.tick < c.until) return
+    c.phase = 'leaving'
+    c.targetX = c.x + (c.facingLeft ? -CARAVAN_RANGE : CARAVAN_RANGE)
+    return
+  }
+  // A steady pull, a little slower than a villager walks.
+  if (scene.tick % 3 !== 0) c.x += Math.sign(c.targetX - c.x)
+  if (c.x !== c.targetX) return
+  if (c.phase === 'leaving') {
+    scene.caravan = undefined
+    return
+  }
+  // Pulled up: two villagers come to carry the goods to the storehouse.
+  c.phase = 'trading'
+  c.until = scene.tick + TRADE_TICKS
+  scene.queue.push({ kind: 'trade', plot: c.stop }, { kind: 'trade', plot: c.stop })
+}
+
 /** Whether a scout is out on an errand. */
 export function hasScoutOut(scene: Scene): boolean {
   return scene.walkers.some(w => w.phase === 'scouting' || w.phase === 'away')
@@ -665,6 +739,7 @@ export function stepScene(scene: Scene, isNight: boolean): void {
   stepChips(scene)
   stepBugs(scene)
   stepRooster(scene, isNight)
+  stepCaravan(scene)
 
   for (const walker of scene.walkers) {
     if (scene.queue.length === 0) break
@@ -854,6 +929,7 @@ export function isBusy(scene: Scene): boolean {
     scene.bugs.length > 0 ||
     scene.walkers.some(w => w.startledAt !== undefined && scene.tick - w.startledAt < WAKE_TICKS) ||
     (scene.hasRooster && scene.tick < scene.rooster.crowUntil) ||
+    (scene.caravan !== undefined && scene.caravan.phase !== 'trading') ||
     scene.walkers.some(w => (w.phase !== 'idle' && w.phase !== 'inside' && w.phase !== 'away') || w.x !== w.targetX)
   )
 }

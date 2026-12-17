@@ -392,3 +392,112 @@ export const WEEDS: readonly Sprite[] = [
 
 /** Small flowers, drawn in yellow and given their own colour when drawn: one alone, or a pair. */
 export const FLOWERS: readonly Sprite[] = [s(['z', 'e']), s(['z.z', 'e.e']), s(['.z', 'ze', 'e.'])]
+
+/** A low café of one floor under a striped awning. */
+export const CAFE = s([
+  '..xxxxxxxx..',
+  '.xrrrrrrrrx.',
+  'xxxxxxxxxxxx',
+  'jujujujujuju',
+  '.WiiwDDwiiW.',
+  '.WiIwDDwIiW.',
+  '.WwwwDDwwwW.',
+  '.ddddDDdddd.',
+])
+
+/** The restaurant: a stone-footed hall with a sign board, its kitchen chimney always smoking. */
+export const RESTAURANT = s([
+  '.........qq.',
+  '...xxxxx.qq.',
+  '..xrrrrrxqq.',
+  '.xrrrrrrrrx.',
+  'xxxxxxxxxxxx',
+  '.QWWWzzWWWQ.',
+  '.WiiwwwwiiW.',
+  '.WiIwDDwiIW.',
+  '.WwwwDDwwwW.',
+  '.QRQRDDRQRQ.',
+  '.RqRqDDqRqR.',
+])
+/** Where the restaurant's chimney smokes, in the sprite. */
+export const RESTAURANT_CHIMNEY = [9, 0] as const
+
+/** A residence of two floors, taller than a house, with windows on both. */
+export const RESIDENCE = s([
+  '.....xx.....',
+  '...xxrrxx...',
+  '.xxrrrrrrxx.',
+  'xxxxxxxxxxxx',
+  '.WwwwwwwwwW.',
+  '.WiIwiIwiIW.',
+  '.WIIwIIwIIW.',
+  '.dddddddddd.',
+  '.WwwwwwwwwW.',
+  '.WiIwDDwiIW.',
+  '.WIIwDDwIIW.',
+  '.QRQRDDRQRQ.',
+  '.RqRqDDqRqR.',
+])
+
+/** The adventurers' guild hall: a tall stone hall with a shield over the door and a pennant on its roof. */
+export const GUILD = s([
+  '.....djj....',
+  '.....dj.....',
+  '.....d......',
+  '....xxxx....',
+  '...xrrrrx...',
+  '..xrrrrrrx..',
+  '.xrrrrrrrrx.',
+  'xxxxxxxxxxxx',
+  '.QRRRRRRRRq.',
+  '.RiIRMMRiIq.',
+  '.QIIRMMRIIq.',
+  '.RRRRRRRRRq.',
+  '.QRRRDDRRRq.',
+  '.RRRRDDRRRq.',
+  '.qqqqDDqqqq.',
+])
+
+/** A pasture: a low rail fence round the whole plot; its livestock is drawn grazing inside. */
+export const PASTURE = s([
+  'd....d.....d',
+  'wwwwwwwwwwww',
+  'd....d.....d',
+  'd....d.....d',
+])
+
+/** Livestock in a pasture, facing right: standing, and with its head down grazing. */
+export const SHEEP: readonly Sprite[] = [
+  s(['.uuu..', 'uuuukk', 'uuuuk.', '.k.k..']),
+  s(['.uuu..', 'uuuu..', 'uuuukk', '.k.kk.']),
+]
+export const COW: readonly Sprite[] = [
+  s(['....kk', 'ukkuuk', 'uukuuS', 'k.k.k.']),
+  s(['......', 'ukkuu.', 'uukuuk', 'k.k.kS']),
+]
+
+/** A merchant's covered wagon drawn by a horse, facing right; two frames for the wheels and legs. */
+export const WAGON: readonly Sprite[] = [
+  s([
+    '.vvvvvvv..........',
+    'vvvvvvvvV.......t.',
+    'vvvvvvvvV......ttt',
+    'vVvVvVvVV.....tTt.',
+    'wwwwwwwwwd..ttttT.',
+    'wWwWwWwWwddtttttT.',
+    'dddddddddd..tttTT.',
+    '.kMk..kMk...t...t.',
+    '..k....k....t...t.',
+  ]),
+  s([
+    '.vvvvvvv..........',
+    'vvvvvvvvV.......t.',
+    'vvvvvvvvV......ttt',
+    'vVvVvVvVV.....tTt.',
+    'wwwwwwwwwd..ttttT.',
+    'wWwWwWwWwddtttttT.',
+    'dddddddddd..tttTT.',
+    '.Mkk..Mkk....t.t..',
+    '..k....k.....t.t..',
+  ]),
+]

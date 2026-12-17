@@ -3,8 +3,9 @@ import { describe, expect, test } from 'claude-code/testing'
 import { applySignal, createVillage } from '../src/core/world'
 import { toBase64, toRasterCells, toSvg } from '../src/pixel/encode'
 import { MONO_INK, MONO_PAPER } from '../src/pixel/filter'
-import { renderFrame, SCENE_HEIGHTS } from '../src/scene/render'
-import { catchBugs, createScene, CROW_TICKS, enqueue, isDozing, lampsOf, MAX_BUGS, releaseBug, scoutReturns, sendScout, stepScene, syncScene, wake } from '../src/scene/sim'
+import { clampPan, panLimits, renderFrame, SCENE_HEIGHTS } from '../src/scene/render'
+import { CAFE, GUILD, RESIDENCE, RESTAURANT } from '../src/art/sprites'
+import { arriveCaravan, catchBugs, createScene, TRADE_TICKS, CROW_TICKS, enqueue, isDozing, lampsOf, MAX_BUGS, releaseBug, scoutReturns, sendScout, stepScene, syncScene, wake } from '../src/scene/sim'
 
 describe('render', () => {
   test('base64 matches the standard alphabet and padding', () => {
@@ -526,5 +527,57 @@ describe('villagers at rest', () => {
     const resting = scene.walkers.filter(w => w.home !== undefined && w.phase === 'idle')
     expect(resting.length).toBeGreaterThan(0)
     for (const w of resting) expect(Math.abs(w.x - (w.home! * 12 + 2))).toBeLessThanOrEqual(30)
+  })
+})
+
+describe('looking along the village', () => {
+  test('the view pans left and right, never past the village ends', () => {
+    let v = createVillage(21, 0)
+    for (let i = 0; i < 400; i++) v = applySignal(v, (['edit', 'commit', 'task', 'create', 'test'] as const)[i % 5]!).village
+    const scene = createScene(v)
+    const at = (pan: number) => Array.from(renderFrame(v, scene, 60, { hour: 12 }, { pan }).pixels).join()
+    expect(at(-3)).not.toBe(at(0))
+    expect(at(3)).not.toBe(at(0))
+    const { min, max } = panLimits(v)
+    expect(clampPan(v, min - 10)).toBe(min)
+    expect(clampPan(v, max + 10)).toBe(max)
+    expect(at(max + 10)).toBe(at(max))
+  })
+
+  test('the new buildings stand at different heights', () => {
+    const heights = [CAFE, RESTAURANT, RESIDENCE, GUILD].map(art => art.height)
+    expect(new Set(heights).size).toBe(heights.length)
+    expect(CAFE.height).toBeLessThan(RESTAURANT.height)
+    expect(RESIDENCE.height).toBeLessThan(GUILD.height)
+  })
+})
+
+describe('the caravan', () => {
+  test('its wagon rolls in, is unloaded at the storehouse, and rolls on', () => {
+    const village = createVillage(21, 0)
+    const scene = createScene(village)
+    arriveCaravan(scene)
+    expect(scene.caravan?.phase).toBe('coming')
+    let traded = false
+    for (let t = 0; t < 3000 && scene.caravan; t++) {
+      stepScene(scene, false)
+      if (scene.caravan?.phase === 'trading' && !traded) {
+        traded = true
+        expect(scene.queue.filter(j => j.kind === 'trade').length + scene.walkers.filter(w => w.action?.kind === 'trade').length).toBeGreaterThan(0)
+      }
+    }
+    expect(traded).toBe(true)
+    expect(scene.caravan).toBeUndefined()
+    expect(TRADE_TICKS).toBeGreaterThan(0)
+  })
+
+  test('it is drawn on the road while it is about', () => {
+    const village = createVillage(21, 0)
+    const scene = createScene(village)
+    arriveCaravan(scene)
+    for (let t = 0; t < 400 && scene.caravan?.phase === 'coming'; t++) stepScene(scene, false)
+    const withWagon = Array.from(renderFrame(village, scene, 80, { hour: 12 }).pixels).join()
+    const without = Array.from(renderFrame(village, { ...scene, caravan: undefined }, 80, { hour: 12 }).pixels).join()
+    expect(withWagon).not.toBe(without)
   })
 })
