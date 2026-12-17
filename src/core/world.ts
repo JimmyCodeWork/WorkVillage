@@ -8,6 +8,7 @@ import {
   BUILD_RULES,
   BUILDINGS,
   CAPACITY,
+  CARAVAN,
   DECOR,
   FOUNTAIN_AFTER_BUILT,
   LAMP,
@@ -119,6 +120,8 @@ export type Milestone =
   | { kind: 'stage'; stage: Stage }
   | { kind: 'arrived'; villagers: number }
   | { kind: 'expanded' }
+  /** A merchant caravan came by and traded the village's spare food. */
+  | { kind: 'traded'; food: number; wood: number; stone: number }
 
 export type Stage = 'camp' | 'hamlet' | 'village' | 'town' | 'city'
 
@@ -285,8 +288,9 @@ export function planBuild(village: Village): Plan | undefined {
     if (built < rule.from || (rule.until !== undefined && built >= rule.until)) continue
     if (countOf(village, kind) >= mostOf(rule.most, built)) continue
     if (BUILDINGS[kind].housing > 0 && !needsHomes) continue
-    // A landmark is picked only once its knowledge is gathered, so it never holds up the rest.
+    // A kind paid partly in knowledge or food is picked only once that is gathered, so it never holds up the rest.
     if (village.resources.knowledge < (BUILDINGS[kind].cost.knowledge ?? 0)) continue
+    if (village.resources.food < (BUILDINGS[kind].cost.food ?? 0)) continue
     options.push({ plan: { kind }, weight: rule.weight })
   }
   for (const rebuild of REBUILDS) {
@@ -315,7 +319,7 @@ export function nextBuilding(village: Village): BuildingKind | undefined {
 function canAfford(village: Village, kind: BuildingKind): boolean {
   const cost = BUILDINGS[kind].cost
   const r = village.resources
-  return r.wood >= cost.wood && r.stone >= cost.stone && r.knowledge >= (cost.knowledge ?? 0)
+  return r.wood >= cost.wood && r.stone >= cost.stone && r.knowledge >= (cost.knowledge ?? 0) && r.food >= (cost.food ?? 0)
 }
 
 /** Adds wilderness at the edge nearest to being cleared out. */
@@ -399,10 +403,10 @@ function siteFor(village: Village, kind: BuildingKind): number | undefined {
   // With no open ground left, a flower bed makes way for what the village still wants.
   const grass = openGround(village)
   const open = grass.length > 0 ? grass : byDistance(village, p => p.kind === 'garden')
-  // The watchtower and the windmill stand out on the edge, by the forest and the fields.
-  if (kind === 'tower' || kind === 'windmill') return open.at(-1)
-  // The library and the clock tower stand as near the middle as there is room.
-  if (kind === 'library' || kind === 'clocktower') return open[0]
+  // The watchtower, the windmill, the pasture and the guild hall stand out on the edge, by the forest and the fields.
+  if (kind === 'tower' || kind === 'windmill' || kind === 'pasture' || kind === 'guild') return open.at(-1)
+  // The library, the clock tower, the café and the restaurant stand as near the middle as there is room.
+  if (kind === 'library' || kind === 'clocktower' || kind === 'cafe' || kind === 'restaurant') return open[0]
   return open.length > 1 && hash01(village.seed + 29, village.nextBuild) < 0.5 ? open[1] : open[0]
 }
 
@@ -412,7 +416,7 @@ function placeSite(village: Village): { village: Village; plot?: number } {
   if (plan === undefined || !canAfford(village, plan.kind)) return { village }
   const { kind, replace } = plan
   const cost = BUILDINGS[kind].cost
-  let next = gain(village, { wood: -cost.wood, stone: -cost.stone, knowledge: -(cost.knowledge ?? 0) })
+  let next = gain(village, { wood: -cost.wood, stone: -cost.stone, knowledge: -(cost.knowledge ?? 0), food: -(cost.food ?? 0) })
   if (replace !== undefined) {
     // Taken down and built again where it stood, keeping its look.
     const old = village.plots[replace]
@@ -644,6 +648,36 @@ function learning(village: Village, kind: 'study' | 'ponder', milestones: Milest
   return { village, action: { kind, plot: village.camp, before: undefined }, milestones }
 }
 
+/** Food the village still wants for buildings it has none of yet. */
+function foodWanted(village: Village): number {
+  let wanted = 0
+  for (const kind of Object.keys(BUILD_RULES) as BuildingKind[]) {
+    const food = BUILDINGS[kind].cost.food ?? 0
+    if (food > 0 && countOf(village, kind) === 0) wanted += food
+  }
+  return wanted
+}
+
+/** Whether the village has a finished storehouse for a caravan to trade at. */
+function hasStorehouse(village: Village): boolean {
+  return village.plots.some(p => p.kind === 'building' && p.building === 'storehouse' && isComplete(p))
+}
+
+/**
+ * Now and then a merchant caravan comes by a village with a storehouse and
+ * trades its spare food for timber and stone. Food kept back for the
+ * village's own buildings is never sold.
+ */
+function caravan(village: Village, milestones: Milestone[]): Village {
+  if (village.stats.actions % CARAVAN.everyActions !== 0 || !hasStorehouse(village)) return village
+  const spare = village.resources.food - CARAVAN.keep - foodWanted(village)
+  const lots = Math.min(CARAVAN.mostLots, Math.floor(spare / CARAVAN.foodPerLot))
+  if (lots <= 0) return village
+  const traded = { food: lots * CARAVAN.foodPerLot, wood: lots * CARAVAN.woodPerLot, stone: lots * CARAVAN.stonePerLot }
+  milestones.push({ kind: 'traded', ...traded })
+  return gain(village, { food: -traded.food, wood: traded.wood, stone: traded.stone })
+}
+
 function arrival(village: Village, milestones: Milestone[]): Village {
   if (village.villagers >= capacity(village)) return village
   const villagers = village.villagers + 1
@@ -731,6 +765,7 @@ export function applySignal(village: Village, signal: Signal): Outcome {
       }
       v = grown
     }
+    v = caravan(v, milestones)
   }
   const campBefore = v.camp
   v = expand(v, milestones)

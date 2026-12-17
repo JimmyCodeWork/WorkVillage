@@ -2,6 +2,15 @@
 
 import { P, ROOF_COLORS, SEASON_DRIFT, SEASON_LEAVES, seasonSky, skyFor, type Sky } from '../art/palette'
 import {
+  CAFE,
+  COW,
+  GUILD,
+  PASTURE,
+  RESIDENCE,
+  RESTAURANT,
+  RESTAURANT_CHIMNEY,
+  SHEEP,
+  WAGON,
   CLOCK_CENTRE,
   CLOCKTOWER,
   LIBRARY,
@@ -47,7 +56,7 @@ import { BUILDINGS } from '../core/balance'
 import { hash01, seasonOf, wildPlot, type Look, type Plot, type Season, type Village } from '../core/world'
 import { invertMonochrome, isMono, toGrayscale, toMonochrome, type Palette } from '../pixel/filter'
 import { CLEAR, createCanvas, drawSprite, fillRect, mix, setPixel, type Canvas, type Sprite } from '../pixel/canvas'
-import { FALL_TICKS, isDozing, isWorked, occupied, plotCenter, PLOT, type Catch, type Chip, type Effect, type Rooster, type Scene, type Walker } from './sim'
+import { FALL_TICKS, WAGON_WIDTH, isDozing, isWorked, occupied, plotCenter, PLOT, type Catch, type Chip, type Effect, type Caravan, type Rooster, type Scene, type Walker } from './sim'
 
 /** Scene heights in pixels; a terminal row holds two. */
 export const SCENE_HEIGHTS = { small: 14, medium: 20 } as const
@@ -74,6 +83,11 @@ const BUILDING_ART: Readonly<Record<BuildingKind, Sprite>> = {
   windmill: WINDMILL,
   library: LIBRARY,
   clocktower: CLOCKTOWER,
+  pasture: PASTURE,
+  cafe: CAFE,
+  restaurant: RESTAURANT,
+  residence: RESIDENCE,
+  guild: GUILD,
 }
 
 const PROP_ART: Readonly<Record<Exclude<PropStyle, 'none'>, Sprite>> = {
@@ -114,6 +128,8 @@ export type FrameTime = {
 export type FrameStyle = {
   /** Scene height in pixels. */
   height?: number
+  /** How many plots the view is moved from the camp: negative to the left, positive to the right. */
+  pan?: number
   palette?: Palette
 }
 
@@ -236,7 +252,12 @@ function drawPlot(
       const recolor = isDoorOpen ? new Map([...roof, [P.door, P.outline]]) : roof
       const style = { recolor, flip: look?.mirrored }
       if (done) {
+        // Livestock graze behind the pasture's rails.
+        if (plot.building === 'pasture') drawLivestock(canvas, x0, seed, index, tick)
         drawSprite(canvas, art, x, y, style)
+        if (plot.building === 'restaurant') {
+          drawSmoke(canvas, x + (style.flip ? RESTAURANT.width - 1 - RESTAURANT_CHIMNEY[0] - 1 : RESTAURANT_CHIMNEY[0]), y + RESTAURANT_CHIMNEY[1], tick)
+        }
         if (plot.building === 'fountain') drawFountainWater(canvas, x, y, tick, isWinter)
         if (plot.building === 'windmill') drawSails(canvas, x, y, tick, style.flip === true)
         if (plot.building === 'clocktower') drawClockHand(canvas, x, y, tick, style.flip === true)
@@ -477,8 +498,51 @@ function drawGroundCover(canvas: Canvas, seed: number, camera: number, season: S
   }
 }
 
-/** Buildings that take no barrel or lantern beside them: the well and the landmarks. */
-const UNDECORATED: ReadonlySet<BuildingKind> = new Set(['well', 'fountain', 'windmill', 'library', 'clocktower'])
+/** Buildings that take no barrel or lantern beside them: the well, the pasture and the landmarks. */
+const UNDECORATED: ReadonlySet<BuildingKind> = new Set(['well', 'fountain', 'windmill', 'library', 'clocktower', 'pasture'])
+
+/**
+ * Two head of livestock in a pasture, a sheep and a cow or two of a kind,
+ * picked by where it lies. Each ambles slowly about its half of the plot,
+ * now and then lowering its head to graze.
+ */
+function drawLivestock(canvas: Canvas, x0: number, seed: number, index: number, tick: number): void {
+  const GROUND = groundOf(canvas)
+  for (let k = 0; k < 2; k++) {
+    const n = index * 2 + k
+    const herd = hash01(seed + 95, n) < 0.5 ? SHEEP : COW
+    const phase = hash01(seed + 96, n) * Math.PI * 2
+    const pace = 60 + hash01(seed + 97, n) * 40
+    const sway = Math.sin(tick / pace + phase)
+    const x = x0 + 1 + k * 4 + Math.round(sway * 1.5)
+    const isGrazing = Math.floor(tick / 16 + phase * 3) % 3 === 0
+    const art = herd[isGrazing ? 1 : 0]!
+    drawSprite(canvas, art, x, GROUND + 1 - art.height, { flip: Math.cos(tick / pace + phase) < 0 })
+  }
+}
+
+/** A merchant's wagon on the road through the village, its wheels turning while it rolls. */
+function drawCaravan(canvas: Canvas, c: Caravan, camera: number, tick: number): void {
+  const isRolling = c.phase !== 'trading'
+  const art = WAGON[isRolling ? Math.floor(tick / 4) % WAGON.length : 0]!
+  const x = Math.round(c.x - camera)
+  if (x > canvas.width || x + WAGON_WIDTH < 0) return
+  drawSprite(canvas, art, x, groundOf(canvas) + 2 - art.height, { flip: c.facingLeft })
+}
+
+/**
+ * How far the view can be moved from the camp, in plots: as far as either
+ * end of the village, so the wilderness beyond shows past it.
+ */
+export function panLimits(village: Village): { min: number; max: number } {
+  return { min: -village.camp, max: village.plots.length - 1 - village.camp }
+}
+
+/** A pan kept within the village's ends. */
+export function clampPan(village: Village, pan: number): number {
+  const { min, max } = panLimits(village)
+  return Math.max(min, Math.min(max, Math.round(pan)))
+}
 
 /** The windmill's four sails, turning slowly about the hub. */
 function drawSails(canvas: Canvas, x: number, y: number, tick: number, flip: boolean): void {
@@ -710,7 +774,7 @@ export function renderFrame(
   const sky = seasonSky(skyFor(isMono(palette) ? 12 : time.hour), season)
   const canvas = createCanvas(width, style.height ?? SCENE_HEIGHTS.medium)
   const GROUND = groundOf(canvas)
-  const camera = Math.round(plotCenter(village.camp) - width / 2)
+  const camera = Math.round(plotCenter(village.camp + clampPan(village, style.pan ?? 0)) - width / 2)
   const tick = scene.tick
 
   drawSky(canvas, sky, tick, village.seed, camera)
@@ -764,6 +828,7 @@ export function renderFrame(
     lights.push({ x: x + 1, y: y + 1, radius: 10, strength: 0.12 })
   }
 
+  if (scene.caravan) drawCaravan(canvas, scene.caravan, camera, tick)
   const sorted = [...scene.walkers].sort((a, b) => a.id - b.id)
   drawBugs(canvas, scene, camera)
   for (const w of sorted) {

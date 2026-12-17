@@ -92,7 +92,12 @@ each spends its time near its own home.
 
 A village grown large enough raises landmarks, one of each, paid for mostly with the knowledge it
 has gathered: a windmill out by the fields, its sails turning, a library with white columns, and a
-clock tower whose hand goes round. Once everything is built, the villagers make the village finer:
+clock tower whose hand goes round. Buildings stand at heights of their own, from a low tent to a
+tall watchtower. As the village grows into a town it adds places to live, eat and meet: a fenced
+pasture out on the outskirts, where sheep and cows graze; a low café under a striped awning; a
+restaurant whose kitchen chimney always smokes; residences of two floors; and, facing the forest, a
+tall guild hall flying a pennant. The pasture, café and restaurant are paid for partly with food,
+and, like the landmarks, are only picked once that food is gathered. Once everything is built, the villagers make the village finer:
 they lay a stone path out from the fire, fence the fields and turn open ground into flower beds.
 Each costs timber and stone and takes several steps of work to finish. When the trees near the
 camp are gone, the clearing extends further into the forest. The sky follows your local time.
@@ -110,6 +115,15 @@ comes in when there is a job to do.
 Now and then something else happens in the village. A bug may crawl out of the forest and scuttle
 about until the villagers catch it. A villager may set out on an errand, walk out of sight and come
 back later with a sack of finds.
+
+Once there is a storehouse, a merchant caravan comes by now and then. Its covered wagon rolls in to
+the storehouse, two villagers carry the goods inside, and it rolls on out the other side. The
+merchant buys the village's spare food for timber and stone; food the village still needs for its
+own buildings is never sold. A toast says what was traded.
+
+| Town | Caravan | Outskirts |
+| --- | --- | --- |
+| ![Town](docs/images/08-town.png) | ![Caravan](docs/images/08-caravan.png) | ![Outskirts](docs/images/08-outskirts.png) |
 
 Once the village is a hamlet, a rooster comes to live there. It scratches about the camp by day,
 pecking at the ground, sleeps by the fire at night, and crows when night turns to day.
@@ -136,6 +150,12 @@ More styles are found as you work on your projects: other roof colours, and new 
 beside a building. A toast says when one is found, and it can turn up on any village's next
 buildings. `/village stats` and the `/village` pane list the styles found so far; what is still to
 be found, and how, is left for your work to turn up.
+
+### Looking along the village
+
+A grown village is wider than the band. The **◀** and **▶** buttons above the village move the view
+along it, half a view at a time, as far as either end of the village; **Camp** brings the view back
+to the fire. The `/village` pane has the same buttons.
 
 ## Commands
 

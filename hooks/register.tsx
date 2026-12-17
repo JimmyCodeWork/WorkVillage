@@ -35,12 +35,14 @@ import {
 import { resolveLocale, translator, type MessageKey, type Translate } from '../src/i18n/index'
 import { toRasterCells, toRgba, toSvg } from '../src/pixel/encode'
 import { MONO_INK, type Palette } from '../src/pixel/filter'
-import { FINE_SMALL_HEIGHT, renderFrame, SCENE_HEIGHTS, type SceneSize } from '../src/scene/render'
+import { clampPan, FINE_SMALL_HEIGHT, renderFrame, SCENE_HEIGHTS, type SceneSize } from '../src/scene/render'
 import {
+  arriveCaravan,
   catchBugs,
   createScene,
   enqueue,
   isBusy,
+  PLOT,
   releaseBug,
   scoutReturns,
   sendScout,
@@ -100,6 +102,8 @@ const BACKUP_KEY = 'backup'
  */
 type Mount = {
   kind: 'raster' | 'image' | 'vector'
+  /** The surface it is drawn on, for how far a press of the arrows moves the view. */
+  surface: string
   /** Scene size in pixels. */
   width: number
   height: number
@@ -159,6 +163,8 @@ type Runtime = {
   isPointerOnSettings: boolean
   /** Surfaces where the Settings button's Client failed; a plain Button stands in. */
   clientFaults: Set<string>
+  /** How many plots the view is moved from the camp this session; 0 keeps the camp in the middle. */
+  pan: number
 }
 
 // The module's own state: rebuilt from $.store at each session.start, so a
@@ -185,6 +191,7 @@ const rt: Runtime = {
   isSettingsOpen: false,
   isPointerOnSettings: false,
   clientFaults: new Set(),
+  pan: 0,
 }
 
 function summary(): string {
@@ -208,11 +215,15 @@ function progressLine(): string {
   }
   const next = nextBuilding(village)
   if (next === undefined) return t('summary.complete')
-  const cost = BUILDINGS[next].cost
-  const values = { building: t(`building.${next}`), wood: cost.wood, stone: cost.stone }
-  // A landmark also wants knowledge, so say how much.
-  if (cost.knowledge) return t('summary.nextLandmark', { ...values, knowledge: cost.knowledge })
-  return t('summary.next', values)
+  const { wood, stone, knowledge = 0, food = 0 } = BUILDINGS[next].cost
+  // Only what it costs: a landmark also wants knowledge, a café or restaurant food.
+  const parts = [
+    wood > 0 ? t('cost.wood', { n: wood }) : '',
+    stone > 0 ? t('cost.stone', { n: stone }) : '',
+    food > 0 ? t('cost.food', { n: food }) : '',
+    knowledge > 0 ? t('cost.knowledge', { n: knowledge }) : '',
+  ].filter(part => part !== '')
+  return t('summary.next', { building: t(`building.${next}`), cost: parts.join(t('cost.separator')) })
 }
 
 function statsText(s: Stats = rt.village.stats): string {
@@ -241,6 +252,9 @@ function announce($: EngineInterface, milestone: Milestone): void {
       $.ui.toast(t('toast.arrived', { villagers: milestone.villagers }))
       break
     case 'expanded':
+      break
+    case 'traded':
+      $.ui.toast(t('toast.traded', { food: milestone.food, wood: milestone.wood, stone: milestone.stone }))
       break
   }
 }
@@ -354,7 +368,11 @@ async function apply($: EngineInterface, signals: readonly Signal[]): Promise<vo
     rt.village = outcome.village
     if (outcome.action) enqueue(rt.scene, outcome.action, rt.village)
     syncScene(rt.scene, rt.village)
-    for (const milestone of outcome.milestones) announce($, milestone)
+    for (const milestone of outcome.milestones) {
+      announce($, milestone)
+      // The caravan's wagon rolls in to the storehouse to be unloaded.
+      if (milestone.kind === 'traded') arriveCaravan(rt.scene)
+    }
   }
   scheduleSave($)
   await update($, revision, n => n + 1)
@@ -366,20 +384,48 @@ function layout(surface: string, bodyColumns: number, size: SceneSize): Mount {
     // Fill the slot at the chosen pixel scale: a wider slot shows more village.
     const fit = Math.floor((Math.floor(bodyColumns) * VECTOR_CELL_PX) / VECTOR_SCALE[rt.pixel])
     const width = Math.max(48, Math.min(MAX_VECTOR_WIDTH, fit))
-    return { kind: 'vector', width, height: SCENE_HEIGHTS[size], columns: 0, rows: 0 }
+    return { kind: 'vector', surface, width, height: SCENE_HEIGHTS[size], columns: 0, rows: 0 }
   }
   if (rt.pixel === 'small' && rt.hasGraphics) {
     // Two pixels across and four down per cell: half the size of a raster pixel.
     const height = size === 'small' ? FINE_SMALL_HEIGHT : SCENE_HEIGHTS.medium
     const imageColumns = Math.min(columns, MAX_IMAGE_COLUMNS)
-    return { kind: 'image', width: imageColumns * 2, height, columns: imageColumns, rows: height / 4 }
+    return { kind: 'image', surface, width: imageColumns * 2, height, columns: imageColumns, rows: height / 4 }
   }
   const height = SCENE_HEIGHTS[size]
-  return { kind: 'raster', width: columns, height, columns, rows: height / 2 }
+  return { kind: 'raster', surface, width: columns, height, columns, rows: height / 2 }
 }
 
 function frame(mount: Mount, hour = localHour()) {
-  return renderFrame(rt.village, rt.scene, mount.width, { hour }, { height: mount.height, palette: rt.palette })
+  return renderFrame(rt.village, rt.scene, mount.width, { hour }, { height: mount.height, palette: rt.palette, pan: rt.pan })
+}
+
+/**
+ * Moves the view along the village by half of what the surface shows, or
+ * back to the camp, within the village's ends.
+ */
+async function panView($: EngineInterface, direction: -1 | 0 | 1, surface?: string): Promise<void> {
+  if (direction === 0) {
+    rt.pan = 0
+  } else {
+    const widths = [...rt.mounts.values()].filter(m => surface === undefined || m.surface === surface).map(m => m.width)
+    const shown = widths.length > 0 ? Math.min(...widths) : 96
+    const step = Math.max(2, Math.floor(shown / PLOT / 2))
+    rt.pan = clampPan(rt.village, rt.pan + direction * step)
+  }
+  await update($, revision, n => n + 1)
+}
+
+type ButtonElement = (props: { key: string; label: string; onPress: (p: { surface: RenderSurface }) => unknown }) => unknown
+
+/** The arrows that look along the village, and a way back to the camp once moved. */
+function panButtons($: EngineInterface, Button: ButtonElement) {
+  const press = (direction: -1 | 0 | 1) => (p: { surface: RenderSurface }) => panView($, direction, p?.surface)
+  return [
+    <Button key="pan-left" label="◀" onPress={press(-1)} />,
+    ...(rt.pan !== 0 ? [<Button key="pan-home" label={rt.t('view.camp')} onPress={press(0)} />] : []),
+    <Button key="pan-right" label="▶" onPress={press(1)} />,
+  ]
 }
 
 function rasterCells(canvas: ReturnType<typeof frame>): string {
@@ -728,7 +774,8 @@ export const register: Register = (on, options) => {
                 {summary()}
               </Text>
             </Box>
-            <Box flexShrink={0}>
+            <Box key="view" flexShrink={0} flexDirection="row" gap={1}>
+              {panButtons($, Button as ButtonElement)}
               <Button key={SETTINGS_KEY} label={rt.t('settings.open')} onPress={() => openSettings($)} />
             </Box>
           </Box>
@@ -748,7 +795,8 @@ export const register: Register = (on, options) => {
             <Box flexShrink={1}>
               <Text dimColor>{summary()}</Text>
             </Box>
-            <Box flexShrink={0}>
+            <Box key="view" flexShrink={0} flexDirection="row" alignItems="center" gap={1}>
+              {panButtons($, Button as ButtonElement)}
               {rt.clientFaults.has(e.surface) ? (
                 <Button key={SETTINGS_KEY} label={rt.t('settings.open')} onPress={() => openSettings($)} />
               ) : (
@@ -777,9 +825,12 @@ export const register: Register = (on, options) => {
     rt.mounts.set(e.requestId, mount)
     const lines = [summary(), progressLine(), statsText(), collectionText()]
     if (e.surface === 'terminal') {
-      const { Box, Text, Raster, Image } = $.ui.resolve(e)
+      const { Box, Text, Button, Raster, Image } = $.ui.resolve(e)
       return (
         <Box flexDirection="column">
+          <Box key="view" flexDirection="row" gap={1}>
+            {panButtons($, Button as ButtonElement)}
+          </Box>
           {mount.kind === 'image' ? (
             <Image key={SCENE_KEY} source={toRgba(frame(mount))} columns={mount.columns} rows={mount.rows} alt=" " />
           ) : (
@@ -792,9 +843,12 @@ export const register: Register = (on, options) => {
       )
     }
     await read($, animationFrame)
-    const { Box, Text, Svg } = $.ui.resolve(e)
+    const { Box, Text, Button, Svg } = $.ui.resolve(e)
     return (
       <Box flexDirection="column">
+        <Box key="view" flexDirection="row" gap={1}>
+          {panButtons($, Button as ButtonElement)}
+        </Box>
         <Svg source={toSvg(frame(mount), VECTOR_SCALE[rt.pixel])} alt={rt.t('alt.village', { summary: summary() })} />
         {lines.map(line => (
           <Text>{line}</Text>
