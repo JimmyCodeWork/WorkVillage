@@ -153,9 +153,11 @@ be found, and how, is left for your work to turn up.
 
 ### Looking along the village
 
-A grown village is wider than the band. The **◀** and **▶** buttons above the village move the view
-along it, half a view at a time, as far as either end of the village; **Camp** brings the view back
-to the fire. The `/village` pane has the same buttons.
+A grown village is wider than the band. The **◀** and **▶** buttons above the village step the view
+from one place along it to the next, a whole view at a time: the view on the camp is the middle
+one, **◀** moves to the one on its left, and **▶** from there brings you back. The steps go as far as
+there is village left to see. **Camp** brings the view back to the fire from anywhere. The buttons
+stay where they are whichever view is shown, and the `/village` pane has them too.
 
 ## Commands
 
