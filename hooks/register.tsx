@@ -56,6 +56,8 @@ import { hasThinking, isTestCommand, signalsFor } from '../src/signals'
 const PANE = 'workvillage'
 const SETTINGS_PANE = 'workvillage-settings'
 const SETTINGS_KEY = 'settings'
+/** The buttons that look along the village, by key, with the way each moves the view. */
+const VIEW_KEYS: Readonly<Record<string, -1 | 0 | 1>> = { 'pan-left': -1, 'pan-home': 0, 'pan-right': 1 }
 const SCENE_KEY = 'village'
 /** Widest band per size, in terminal columns. */
 // The scene fills the band's width: the wilderness carries on past the village,
@@ -159,7 +161,8 @@ type Runtime = {
   /** While the settings pane is open the vector scene holds still. */
   isSettingsOpen: boolean
   /** So does it while the pointer rests on the Settings button. */
-  isPointerOnSettings: boolean
+  /** Buttons above the village the pointer rests on, by key: the scene holds still under them. */
+  pointerOn: Set<string>
   /** Surfaces where the Settings button's Client failed; a plain Button stands in. */
   clientFaults: Set<string>
   /** Which view along the village is shown this session: 0 is centred on the camp, -1 to its left, 1 to its right. */
@@ -188,7 +191,7 @@ const rt: Runtime = {
   options: {},
   locales: [],
   isSettingsOpen: false,
-  isPointerOnSettings: false,
+  pointerOn: new Set(),
   clientFaults: new Set(),
   view: 0,
 }
@@ -416,15 +419,28 @@ async function panView($: EngineInterface, direction: -1 | 0 | 1, surface?: stri
 }
 
 type ButtonElement = (props: { key: string; label: string; onPress: (p: { surface: RenderSurface }) => unknown }) => unknown
+type ClientElement = (props: { key: string; module: string; props: { label: string } }) => unknown
 
-/** The arrows that look along the village, and a way back to the camp, always in the same place. */
-function panButtons($: EngineInterface, Button: ButtonElement) {
-  const press = (direction: -1 | 0 | 1) => (p: { surface: RenderSurface }) => panView($, direction, p?.surface)
-  return [
-    <Button key="pan-left" label="◀" onPress={press(-1)} />,
-    <Button key="pan-home" label={rt.t('view.camp')} onPress={press(0)} />,
-    <Button key="pan-right" label="▶" onPress={press(1)} />,
-  ]
+/**
+ * The buttons that look along the village, left, back to the camp and right,
+ * always in the same place. On the desktop each is a Client, as the Settings
+ * button is, so the scene holds still while the pointer rests on one and
+ * the button does not flicker with the animation; a plain Button stands in
+ * where the surface cannot run it.
+ */
+function panButtons($: EngineInterface, surface: string, Button: ButtonElement, Client?: ClientElement) {
+  const labels: Record<string, string> = {
+    'pan-left': rt.t('view.left'),
+    'pan-home': rt.t('view.camp'),
+    'pan-right': rt.t('view.right'),
+  }
+  return Object.entries(VIEW_KEYS).map(([key, direction]) =>
+    Client !== undefined && surface !== 'terminal' && !rt.clientFaults.has(surface) ? (
+      <Client key={key} module="./view-button.tsx" props={{ label: labels[key]! }} />
+    ) : (
+      <Button key={key} label={labels[key]!} onPress={(p: { surface: RenderSurface }) => panView($, direction, p?.surface ?? surface)} />
+    ),
+  )
 }
 
 function rasterCells(canvas: ReturnType<typeof frame>): string {
@@ -446,7 +462,7 @@ function tick($: EngineInterface): void {
   }
   // Vector surfaces redraw the whole scene, so they move at a calmer pace.
   // It holds still while the settings pane is open, so nothing redraws under a choice being made.
-  const isHeld = rt.isSettingsOpen || rt.isPointerOnSettings
+  const isHeld = rt.isSettingsOpen || rt.pointerOn.size > 0
   if (hasVector && !isHeld && (rt.scene.tick % 4 === 0 || isBusy(rt.scene))) {
     void update($, animationFrame, n => n + 1)
   }
@@ -536,7 +552,7 @@ async function stop($: EngineInterface): Promise<void> {
 
 async function openSettings($: EngineInterface): Promise<void> {
   rt.isSettingsOpen = true
-  rt.isPointerOnSettings = false
+  rt.pointerOn.delete(SETTINGS_KEY)
   await $.ui.open({ id: SETTINGS_PANE, title: rt.t('settings.title') })
 }
 
@@ -774,7 +790,7 @@ export const register: Register = (on, options) => {
               </Text>
             </Box>
             <Box key="view" flexShrink={0} flexDirection="row" gap={1}>
-              {panButtons($, Button as ButtonElement)}
+              {panButtons($, e.surface, Button as ButtonElement)}
               <Button key={SETTINGS_KEY} label={rt.t('settings.open')} onPress={() => openSettings($)} />
             </Box>
           </Box>
@@ -795,7 +811,7 @@ export const register: Register = (on, options) => {
               <Text dimColor>{summary()}</Text>
             </Box>
             <Box key="view" flexShrink={0} flexDirection="row" alignItems="center" gap={1}>
-              {panButtons($, Button as ButtonElement)}
+              {panButtons($, e.surface, Button as ButtonElement, Client as ClientElement)}
               {rt.clientFaults.has(e.surface) ? (
                 <Button key={SETTINGS_KEY} label={rt.t('settings.open')} onPress={() => openSettings($)} />
               ) : (
@@ -828,7 +844,7 @@ export const register: Register = (on, options) => {
       return (
         <Box flexDirection="column">
           <Box key="view" flexDirection="row" gap={1}>
-            {panButtons($, Button as ButtonElement)}
+            {panButtons($, e.surface, Button as ButtonElement)}
           </Box>
           {mount.kind === 'image' ? (
             <Image key={SCENE_KEY} source={toRgba(frame(mount))} columns={mount.columns} rows={mount.rows} alt=" " />
@@ -842,11 +858,11 @@ export const register: Register = (on, options) => {
       )
     }
     await read($, animationFrame)
-    const { Box, Text, Button, Svg } = $.ui.resolve(e)
+    const { Box, Text, Button, Svg, Client } = $.ui.resolve(e)
     return (
       <Box flexDirection="column">
         <Box key="view" flexDirection="row" gap={1}>
-          {panButtons($, Button as ButtonElement)}
+          {panButtons($, e.surface, Button as ButtonElement, Client as ClientElement)}
         </Box>
         <Svg source={toSvg(frame(mount), VECTOR_SCALE[rt.pixel])} alt={rt.t('alt.village', { summary: summary() })} />
         {lines.map(line => (
@@ -857,16 +873,22 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.message', async ($, e, next) => {
-    if (e.element !== SETTINGS_KEY) return next(e)
+    const element = String(e.element)
+    const isView = Object.hasOwn(VIEW_KEYS, element)
+    if (element !== SETTINGS_KEY && !isView) return next(e)
     const data = (e.data ?? {}) as { type?: unknown; on?: unknown }
-    if (data.type === 'hover') rt.isPointerOnSettings = data.on === true
-    if (data.type === 'open') await openSettings($)
+    if (data.type === 'hover') {
+      if (data.on === true) rt.pointerOn.add(element)
+      else rt.pointerOn.delete(element)
+    }
+    if (data.type === 'open' && element === SETTINGS_KEY) await openSettings($)
+    if (data.type === 'press' && isView) await panView($, VIEW_KEYS[element]!, e.surface)
     return {}
   })
 
   on('ui.fault', async ($, e, next) => {
     // The surface could not run the button's Client: draw a plain Button there instead.
-    if (e.element === SETTINGS_KEY) rt.clientFaults.add(e.surface)
+    if (e.element === SETTINGS_KEY || Object.hasOwn(VIEW_KEYS, String(e.element))) rt.clientFaults.add(e.surface)
     return next(e)
   }).catch(($, e, next) => next(e))
 

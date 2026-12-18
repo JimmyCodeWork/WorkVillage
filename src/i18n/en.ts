@@ -68,7 +68,9 @@ export const en = {
   'toast.traded': 'WorkVillage: a merchant caravan traded {food} food for {wood} timber and {stone} stone.',
   'toast.expanded': 'WorkVillage: the clearing has been extended into the forest.',
 
+  'view.left': 'Left',
   'view.camp': 'Camp',
+  'view.right': 'Right',
   'alt.village': 'A pixel-art village: {summary}',
 
   'settings.open': 'Settings',

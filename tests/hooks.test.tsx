@@ -528,3 +528,48 @@ test('the arrows step along the village, and the Camp button stays put', async (
   expect(await buttons()).toEqual(layout)
   await band.unmount()
 })
+
+test('on the desktop the view buttons are text Clients that hold the scene still under the pointer', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  mock.store(on)
+  mock.env(on, { LANG: 'zh_TW.UTF-8' })
+  on('session.root', () => ({ value: '/work/view' }))
+  on('command.register', () => ({ value: { command: 'village' } }))
+  on('session.start', (_$, e) => e)
+  let frames = 0
+  on('state.set', (_$, e, next) => {
+    if ((e as { key?: string }).key === 'frame') frames++
+    return next(e)
+  })
+
+  await $.session.start({ cwd: '/work/view', surface: 'desktop', isInteractive: true })
+  // A narrow band, so even a new village is wider than one view.
+  const band = await $.ui.mount({ plugin: 'workvillage', surface: 'desktop', ...BAND, props: { ...BAND.props, bodyColumns: 12 } })
+  for (const [key, label] of [['pan-left', '向左'], ['pan-home', '營地'], ['pan-right', '向右']] as const) {
+    const button = JSON.stringify(await band.find({ key }))
+    expect(button).toMatch(/view-button/)
+    expect(button).toContain(label)
+  }
+  await clock.advance(2000)
+  expect(frames).toBeGreaterThan(0)
+
+  // The scene holds still while the pointer rests on a view button.
+  await band.pointer({ type: 'enter', x: 1, y: 0, in: 'pan-right' })
+  const before = frames
+  await clock.advance(2000)
+  expect(frames).toBe(before)
+
+  // A press moves the view one step, and left then right comes back.
+  const picture = async () => JSON.stringify(await band.find({ type: 'Svg' }))
+  await band.post({ type: 'press' }, { in: 'pan-home' })
+  const centred = await picture()
+  await band.post({ type: 'press' }, { in: 'pan-left' })
+  expect(await picture()).not.toBe(centred)
+  await band.post({ type: 'press' }, { in: 'pan-right' })
+  expect(await picture()).toBe(centred)
+
+  await band.pointer({ type: 'leave', x: 1, y: 0, in: 'pan-right' })
+  await clock.advance(2000)
+  expect(frames).toBeGreaterThan(before)
+  await band.unmount()
+})
