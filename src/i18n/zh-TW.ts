@@ -71,7 +71,7 @@ export const zhTW: Messages = {
   'toast.expanded': 'WorkVillage：開墾範圍已向森林延伸。',
 
   'view.left': '向左',
-  'view.camp': '營地',
+  'view.camp': '置中',
   'view.right': '向右',
   'alt.village': '像素風村莊：{summary}',
 

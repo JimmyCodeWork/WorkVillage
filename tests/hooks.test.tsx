@@ -499,7 +499,7 @@ test('a failed test run lets a bug loose, caught for knowledge once the tests pa
   expect((await knowledge())?.wood).toBe(timber + 2)
 })
 
-test('the arrows step along the village, and the Camp button stays put', async ($, on) => {
+test('the arrows step along the village, and the Center button stays put', async ($, on) => {
   mock.clock(on, { now: 0 })
   mock.store(on)
   mock.env(on, { LANG: 'en_US.UTF-8' })
@@ -551,7 +551,7 @@ test('on the desktop the view buttons are text Clients that hold the scene still
   await $.session.start({ cwd: '/work/view', surface: 'desktop', isInteractive: true })
   // A narrow band, so even a new village is wider than one view.
   const band = await $.ui.mount({ plugin: 'workvillage', surface: 'desktop', ...BAND, props: { ...BAND.props, bodyColumns: 12 } })
-  for (const [key, label] of [['pan-left', '向左'], ['pan-home', '營地'], ['pan-right', '向右']] as const) {
+  for (const [key, label] of [['pan-left', '向左'], ['pan-home', '置中'], ['pan-right', '向右']] as const) {
     const button = JSON.stringify(await band.find({ key }))
     expect(button).toMatch(/view-button/)
     expect(button).toContain(label)

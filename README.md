@@ -156,7 +156,7 @@ be found, and how, is left for your work to turn up.
 A grown village is wider than the band. The **Left** and **Right** buttons above the village step the view
 from one place along it to the next, a whole view at a time: the view on the camp is the middle
 one, **Left** moves to the one on its left, and **Right** from there brings you back. The steps go as far as
-there is village left to see. **Camp** brings the view back to the fire from anywhere. The buttons
+there is village left to see. **Center** brings the view back to the fire from anywhere. The buttons
 stay where they are whichever view is shown, and the `/village` pane has them too.
 
 ## Commands
