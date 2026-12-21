@@ -16,7 +16,8 @@ const ViewButton: ClientModule<Props, true> = (props, surface) => {
   }
   const { Button } = surface.elements
   // A press is posted once, from the button alone, so one click moves the view one step.
-  return <Button key="press" label={props.label} onPress={() => surface.post({ type: 'press' })} />
+  // Quiet beside Settings: no frame, and dim until the pointer or the focus is on it.
+  return <Button key="press" label={props.label} plain dimColor onPress={() => surface.post({ type: 'press' })} />
 }
 
 export default ViewButton

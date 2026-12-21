@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderSurface } from 'claude-code'
+import type { ButtonProps, ClientProps, ElementConstructor, EngineInterface, Register, RenderSurface } from 'claude-code'
 
 import type { WorkvillageTransfer } from '../types'
 import { decodeArchive, encodeArchive, type Archive } from '../src/core/archive'
@@ -418,15 +418,17 @@ async function panView($: EngineInterface, direction: -1 | 0 | 1, surface?: stri
   await update($, revision, n => n + 1)
 }
 
-type ButtonElement = (props: { key: string; label: string; onPress: (p: { surface: RenderSurface }) => unknown }) => unknown
-type ClientElement = (props: { key: string; module: string; props: { label: string } }) => unknown
+type ButtonElement = ElementConstructor<ButtonProps>
+type ClientElement = ElementConstructor<ClientProps>
 
 /**
  * The buttons that look along the village, left, back to the camp and right,
  * always in the same place. On the desktop each is a Client, as the Settings
  * button is, so the scene holds still while the pointer rests on one and
  * the button does not flicker with the animation; a plain Button stands in
- * where the surface cannot run it.
+ * where the surface cannot run it. They are drawn quietly, without a frame
+ * and dim until the pointer or the focus is on one, so the Settings button
+ * stays the one that stands out.
  */
 function panButtons($: EngineInterface, surface: string, Button: ButtonElement, Client?: ClientElement) {
   const labels: Record<string, string> = {
@@ -438,7 +440,7 @@ function panButtons($: EngineInterface, surface: string, Button: ButtonElement, 
     Client !== undefined && surface !== 'terminal' && !rt.clientFaults.has(surface) ? (
       <Client key={key} module="./view-button.tsx" props={{ label: labels[key]! }} />
     ) : (
-      <Button key={key} label={labels[key]!} onPress={(p: { surface: RenderSurface }) => panView($, direction, p?.surface ?? surface)} />
+      <Button key={key} label={labels[key]!} plain dimColor onPress={p => panView($, direction, p?.surface ?? surface)} />
     ),
   )
 }
@@ -790,7 +792,7 @@ export const register: Register = (on, options) => {
               </Text>
             </Box>
             <Box key="view" flexShrink={0} flexDirection="row" gap={1}>
-              {panButtons($, e.surface, Button as ButtonElement)}
+              {panButtons($, e.surface, Button)}
               <Button key={SETTINGS_KEY} label={rt.t('settings.open')} onPress={() => openSettings($)} />
             </Box>
           </Box>
@@ -811,7 +813,7 @@ export const register: Register = (on, options) => {
               <Text dimColor>{summary()}</Text>
             </Box>
             <Box key="view" flexShrink={0} flexDirection="row" alignItems="center" gap={1}>
-              {panButtons($, e.surface, Button as ButtonElement, Client as ClientElement)}
+              {panButtons($, e.surface, Button, Client)}
               {rt.clientFaults.has(e.surface) ? (
                 <Button key={SETTINGS_KEY} label={rt.t('settings.open')} onPress={() => openSettings($)} />
               ) : (
@@ -844,7 +846,7 @@ export const register: Register = (on, options) => {
       return (
         <Box flexDirection="column">
           <Box key="view" flexDirection="row" gap={1}>
-            {panButtons($, e.surface, Button as ButtonElement)}
+            {panButtons($, e.surface, Button)}
           </Box>
           {mount.kind === 'image' ? (
             <Image key={SCENE_KEY} source={toRgba(frame(mount))} columns={mount.columns} rows={mount.rows} alt=" " />
@@ -858,11 +860,14 @@ export const register: Register = (on, options) => {
       )
     }
     await read($, animationFrame)
-    const { Box, Text, Button, Svg, Client } = $.ui.resolve(e)
+    const elements = $.ui.resolve(e)
+    const { Box, Text, Button, Svg } = elements
+    // Not every surface can run a Client (the mobile apps cannot): plain Buttons stand in there.
+    const Client = 'Client' in elements ? elements.Client : undefined
     return (
       <Box flexDirection="column">
         <Box key="view" flexDirection="row" gap={1}>
-          {panButtons($, e.surface, Button as ButtonElement, Client as ClientElement)}
+          {panButtons($, e.surface, Button, Client)}
         </Box>
         <Svg source={toSvg(frame(mount), VECTOR_SCALE[rt.pixel])} alt={rt.t('alt.village', { summary: summary() })} />
         {lines.map(line => (

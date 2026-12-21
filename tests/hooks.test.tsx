@@ -513,6 +513,12 @@ test('the arrows step along the village, and the Camp button stays put', async (
   const buttons = async () => (await band.findAll({ type: 'Button' })).map(b => JSON.stringify(b).match(/"key":"([^"]+)"/)?.[1])
   const layout = await buttons()
   expect(layout).toEqual(expect.arrayContaining(['pan-left', 'pan-home', 'pan-right']))
+  // Drawn quietly: no frame, dim at rest.
+  for (const key of ['pan-left', 'pan-home', 'pan-right']) {
+    const button = JSON.stringify(await band.find({ type: 'Button', key }))
+    expect(button).toMatch(/"plain":true/)
+    expect(button).toMatch(/"dimColor":true/)
+  }
   const centred = await picture()
   await band.press({ key: 'pan-left' })
   const left = await picture()
