@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.2 - 2026-12-18
+
+- The buttons that look along the village are labelled in words, **Left**, **Center** and **Right**
+  (向左, 置中, 向右 in Traditional Chinese), and drawn quietly: no frame, and dim until the pointer
+  or the focus is on one, so the **Settings** button beside them stays the one that stands out.
+- Fixed: on the desktop these buttons flickered slightly with the scene's animation. Like the
+  **Settings** button, each is now drawn by a small client module, and the scene holds still while
+  the pointer rests on one; a plain button stands in where a surface cannot run that module.
+
 ## 0.4.1 - 2026-12-17
 
 - ◀ and ▶ now step between fixed places along the village, a whole view at a time, rather than
