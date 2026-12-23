@@ -768,6 +768,13 @@ export const register: Register = (on, options) => {
       rt.mounts.delete(e.requestId)
       return next(e)
     }
+    // A collapsed band shows nothing, so it keeps one quiet line and the scene stops animating
+    // for it until the person opens the band again.
+    if (e.props.isCollapsed === true) {
+      rt.mounts.delete(e.requestId)
+      const { Text } = $.ui.resolve(e)
+      return <Text dimColor>{`⌂ ${summary()}`}</Text>
+    }
     const mount = layout(e.surface, e.props.bodyColumns, rt.size)
     if (e.surface === 'terminal') {
       const { Box, Text, Button, Raster, Image } = $.ui.resolve(e)

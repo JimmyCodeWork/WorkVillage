@@ -7,6 +7,7 @@ const BAND = {
   component: 'AbovePrompt',
   props: {
     hasSurvey: false,
+    isCollapsed: false,
     isWorking: false,
     maxRows: 24,
     bodyColumns: 100,
@@ -39,6 +40,40 @@ test('the band draws the village and follows the work', async ($, on) => {
   const desktop = await $.ui.mount({ plugin: 'workvillage', surface: 'desktop', ...BAND })
   expect(await desktop.find({ type: 'Svg' })).toBeDefined()
   await desktop.unmount()
+})
+
+test('a collapsed band keeps one quiet line, and the scene stops moving for it', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  mock.store(on)
+  mock.env(on, { LANG: 'en_US.UTF-8' })
+  on('session.root', () => ({ value: '/work/collapse' }))
+  on('command.register', () => ({ value: { command: 'village' } }))
+  on('session.start', (_$, e) => e)
+  let blits = 0
+  on('ui.blit', () => {
+    blits += 1
+    return { value: {} }
+  })
+
+  await $.session.start({ cwd: '/work/collapse', surface: 'terminal', isInteractive: true })
+  const COLLAPSED = { ...BAND, props: { ...BAND.props, isCollapsed: true } }
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const band = await $.ui.mount({ plugin: 'workvillage', surface, ...COLLAPSED })
+    expect(await band.find({ key: 'village' })).toBeUndefined()
+    expect(await band.find({ type: 'Text', text: /Camp/ })).toBeDefined()
+    await band.unmount()
+  }
+
+  const collapsed = await $.ui.mount({ plugin: 'workvillage', surface: 'terminal', ...COLLAPSED })
+  await clock.advance(2000)
+  expect(blits).toBe(0)
+  await collapsed.unmount()
+
+  const open = await $.ui.mount({ plugin: 'workvillage', surface: 'terminal', ...BAND })
+  expect(await open.find({ key: 'village' })).toBeDefined()
+  await clock.advance(2000)
+  expect(blits).toBeGreaterThan(0)
+  await open.unmount()
 })
 
 test('/village stats speaks Traditional Chinese under a zh_TW locale', async ($, on) => {

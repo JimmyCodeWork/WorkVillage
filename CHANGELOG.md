@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.3 - 2026-12-23
+
+- When the band above the prompt is collapsed, the village keeps only its one-line summary and the
+  scene stops animating for it, so a hidden village no longer costs redraws. Opening the band draws
+  the scene again.
+- The tests describe the band as this build of Claude Code raises it, so they type-check against
+  its declarations.
+
 ## 0.4.2 - 2026-12-18
 
 - The buttons that look along the village are labelled in words, **Left**, **Center** and **Right**
