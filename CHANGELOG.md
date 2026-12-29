@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.3 - 2026-12-29
+
+- Fixed: after a `/clear`, or on resuming another conversation, the village stood still for the
+  rest of the process, because the animation stopped with the conversation that ended and nothing
+  started it again. It now picks up with the next conversation, and what the ended one drew, the
+  settings it held open and the buttons under the pointer, is let go.
+- The terminal scene costs far less to draw: the cells and pixels are encoded about thirty times
+  faster, and a frame that has not changed since the last one is not sent to the terminal again.
+- When the band above the prompt is collapsed, the village keeps only its one-line summary and the
+  scene stops animating for it, so a hidden village no longer costs redraws. Opening the band draws
+  the scene again.
+- The tests describe the band as this build of Claude Code raises it, so they type-check against
+  its declarations.
+
 ## 0.4.2 - 2026-12-18
 
 - The buttons that look along the village are labelled in words, **Left**, **Center** and **Right**

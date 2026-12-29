@@ -111,6 +111,8 @@ type Mount = {
   /** The box in terminal cells, for raster and image. */
   columns: number
   rows: number
+  /** What was last blitted there, so a frame that has not changed is not sent again. */
+  last?: string
 }
 
 function localHour(): number {
@@ -457,9 +459,15 @@ function tick($: EngineInterface): void {
     if (mount.kind === 'vector') {
       hasVector = true
     } else if (mount.kind === 'image') {
-      void blitImage($, requestId, toRgba(frame(mount, hour)))
+      const source = toRgba(frame(mount, hour))
+      if (source.rgba === mount.last) continue
+      mount.last = source.rgba
+      void blitImage($, requestId, source)
     } else {
-      void blitRaster($, requestId, rasterCells(frame(mount, hour)))
+      const cells = rasterCells(frame(mount, hour))
+      if (cells === mount.last) continue
+      mount.last = cells
+      void blitRaster($, requestId, cells)
     }
   }
   // Vector surfaces redraw the whole scene, so they move at a calmer pace.
@@ -538,7 +546,12 @@ async function start($: EngineInterface): Promise<void> {
  * instead of drawing nothing until something else redraws the band.
  */
 async function ensureStarted($: EngineInterface): Promise<void> {
-  if (rt.isReady) return
+  if (rt.isReady) {
+    // A /clear or a resume ends one conversation and goes on with the next in
+    // the same process, with no session.start: the scene picks up again here.
+    if (rt.ticker === undefined) startTicker($)
+    return
+  }
   rt.starting ??= start($)
   try {
     await rt.starting
@@ -549,6 +562,11 @@ async function ensureStarted($: EngineInterface): Promise<void> {
 
 async function stop($: EngineInterface): Promise<void> {
   rt.ticker?.cancel()
+  rt.ticker = undefined
+  // What the ended conversation drew is gone; the next one draws its own.
+  rt.mounts.clear()
+  rt.pointerOn.clear()
+  rt.isSettingsOpen = false
   if (rt.isReady) await saveNow($)
 }
 
@@ -768,6 +786,13 @@ export const register: Register = (on, options) => {
       rt.mounts.delete(e.requestId)
       return next(e)
     }
+    // A collapsed band shows nothing, so it keeps one quiet line and the scene stops animating
+    // for it until the person opens the band again.
+    if (e.props.isCollapsed === true) {
+      rt.mounts.delete(e.requestId)
+      const { Text } = $.ui.resolve(e)
+      return <Text dimColor>{`⌂ ${summary()}`}</Text>
+    }
     const mount = layout(e.surface, e.props.bodyColumns, rt.size)
     if (e.surface === 'terminal') {
       const { Box, Text, Button, Raster, Image } = $.ui.resolve(e)
@@ -899,6 +924,7 @@ export const register: Register = (on, options) => {
 
   on('ui.close', async ($, e, next) => {
     if (e.id === SETTINGS_PANE) rt.isSettingsOpen = false
+    if (e.id === PANE) rt.mounts.delete(PANE)
     return next(e)
   }).catch(($, e, next) => next(e))
 
