@@ -8,23 +8,35 @@ const SPACE = 0x20
 const TERMINAL_DEFAULT = 0x01000000
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
-/** Standard padded base64; written out so it runs in any JavaScript host. */
+const CODES = Uint8Array.from(ALPHABET, c => c.charCodeAt(0))
+const PAD = 0x3d
+const ASCII = new TextDecoder()
+
+/**
+ * Standard padded base64; written out so it runs in any JavaScript host. The
+ * letters are written as bytes and decoded once, as a scene is encoded many
+ * times a second and adding to a string a letter at a time is slow.
+ */
 export function toBase64(bytes: Uint8Array): string {
-  let out = ''
+  const out = new Uint8Array(Math.ceil(bytes.length / 3) * 4)
   let i = 0
+  let o = 0
   for (; i + 2 < bytes.length; i += 3) {
     const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!
-    out += ALPHABET[(n >> 18) & 63]! + ALPHABET[(n >> 12) & 63]! + ALPHABET[(n >> 6) & 63]! + ALPHABET[n & 63]!
+    out[o++] = CODES[(n >> 18) & 63]!
+    out[o++] = CODES[(n >> 12) & 63]!
+    out[o++] = CODES[(n >> 6) & 63]!
+    out[o++] = CODES[n & 63]!
   }
   const rest = bytes.length - i
-  if (rest === 1) {
-    const n = bytes[i]! << 16
-    out += ALPHABET[(n >> 18) & 63]! + ALPHABET[(n >> 12) & 63]! + '=='
-  } else if (rest === 2) {
-    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8)
-    out += ALPHABET[(n >> 18) & 63]! + ALPHABET[(n >> 12) & 63]! + ALPHABET[(n >> 6) & 63]! + '='
+  if (rest > 0) {
+    const n = (bytes[i]! << 16) | (rest === 2 ? bytes[i + 1]! << 8 : 0)
+    out[o++] = CODES[(n >> 18) & 63]!
+    out[o++] = CODES[(n >> 12) & 63]!
+    out[o++] = rest === 2 ? CODES[(n >> 6) & 63]! : PAD
+    out[o++] = PAD
   }
-  return out
+  return ASCII.decode(out)
 }
 
 /**
@@ -98,12 +110,14 @@ export function toSvg(canvas: Canvas, scale: number): string {
 
 /** RGBA bytes, base64, as an Image element's `{ rgba, width, height }` takes them. */
 export function toRgba(canvas: Canvas): { rgba: string; width: number; height: number } {
+  const { pixels } = canvas
   const bytes = new Uint8Array(canvas.width * canvas.height * 4)
-  canvas.pixels.forEach((color, i) => {
-    bytes[i * 4] = (color >> 16) & 255
-    bytes[i * 4 + 1] = (color >> 8) & 255
-    bytes[i * 4 + 2] = color & 255
-    bytes[i * 4 + 3] = 255
-  })
+  for (let i = 0, at = 0; i < pixels.length; i++, at += 4) {
+    const color = pixels[i]!
+    bytes[at] = (color >> 16) & 255
+    bytes[at + 1] = (color >> 8) & 255
+    bytes[at + 2] = color & 255
+    bytes[at + 3] = 255
+  }
   return { rgba: toBase64(bytes), width: canvas.width, height: canvas.height }
 }

@@ -76,6 +76,37 @@ test('a collapsed band keeps one quiet line, and the scene stops moving for it',
   await open.unmount()
 })
 
+test('after a /clear or a resume the next conversation\'s village moves again', async ($, on) => {
+  const clock = mock.clock(on, { now: 0 })
+  mock.store(on)
+  mock.env(on, { LANG: 'en_US.UTF-8' })
+  on('session.root', () => ({ value: '/work/clear' }))
+  on('command.register', () => ({ value: { command: 'village' } }))
+  on('session.start', (_$, e) => e)
+  on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
+  let blits = 0
+  on('ui.blit', () => {
+    blits += 1
+    return { value: {} }
+  })
+
+  await $.session.start({ cwd: '/work/clear', surface: 'terminal', isInteractive: true })
+  const first = await $.ui.mount({ plugin: 'workvillage', surface: 'terminal', ...BAND })
+  await clock.advance(2000)
+  expect(blits).toBeGreaterThan(0)
+  await first.unmount()
+
+  for (const reason of ['clear', 'resume'] as const) {
+    // The process goes on with the next conversation, and no session.start comes for it.
+    await $.session.end({ reason, sessionId: `ended-${reason}` } as never)
+    const next = await $.ui.mount({ plugin: 'workvillage', surface: 'terminal', ...BAND })
+    const before = blits
+    await clock.advance(2000)
+    expect(blits).toBeGreaterThan(before)
+    await next.unmount()
+  }
+})
+
 test('/village stats speaks Traditional Chinese under a zh_TW locale', async ($, on) => {
   mock.clock(on, { now: 0 })
   mock.store(on)

@@ -13,6 +13,17 @@ describe('render', () => {
     expect(toBase64(bytes('M'))).toBe('TQ==')
     expect(toBase64(bytes('Ma'))).toBe('TWE=')
     expect(toBase64(bytes('Man'))).toBe('TWFu')
+    // Every length, against the standard alphabet worked out bit by bit.
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+    for (let length = 0; length < 40; length++) {
+      const data = Uint8Array.from({ length }, (_, i) => (i * 97 + length * 31) & 255)
+      const bits = [...data].map(b => b.toString(2).padStart(8, '0')).join('')
+      const padded = bits.padEnd(Math.ceil(bits.length / 6) * 6, '0')
+      let expected = ''
+      for (let i = 0; i < padded.length; i += 6) expected += alphabet[parseInt(padded.slice(i, i + 6), 2)]
+      expected = expected.padEnd(Math.ceil(length / 3) * 4, '=')
+      expect(toBase64(data)).toBe(expected)
+    }
   })
 
   test('a frame packs into half-block raster cells', () => {
